@@ -1,0 +1,198 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasNoPiiFields(data) {
+      return !('email' in data)
+        && !('phoneNumber' in data)
+        && !('displayName' in data)
+        && !('rawRoutePoints' in data)
+        && !('accelerometerStream' in data);
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // Authenticated rider profile (strictly user-owned)
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Private pseudonymous road-condition observations queued by opted-in clients.
+    // Readable only by the submitting user; immutable once created; aggregated server-side.
+    match /community_observations/{observationId} {
+      allow read: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/community_observations/$(observationId))
+        && hasNoPiiFields(request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'observationId',
+          'ownerUid',
+          'contributorRef',
+          'rideRef',
+          'latitude',
+          'longitude',
+          'spatialCellKey',
+          'gpsAccuracyMeters',
+          'speedMetersPerSecond',
+          'travelBearingDegrees',
+          'isDirectionReliable',
+          'timestampMillis',
+          'eventType',
+          'severity',
+          'confidenceLevel',
+          'confidenceScore',
+          'peakLinearAccelerationMps2',
+          'source',
+          'verificationStatus',
+          'createdAtMillis'
+        ])
+        && request.resource.data.keys().hasAll([
+          'observationId',
+          'ownerUid',
+          'contributorRef',
+          'rideRef',
+          'latitude',
+          'longitude',
+          'spatialCellKey',
+          'gpsAccuracyMeters',
+          'isDirectionReliable',
+          'timestampMillis',
+          'eventType',
+          'severity',
+          'confidenceLevel',
+          'confidenceScore',
+          'peakLinearAccelerationMps2',
+          'source',
+          'verificationStatus',
+          'createdAtMillis'
+        ])
+        && request.resource.data.observationId is string
+        && request.resource.data.observationId == observationId
+        && request.resource.data.observationId.size() >= 3
+        && request.resource.data.observationId.size() <= 128
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.contributorRef is string
+        && request.resource.data.contributorRef.size() >= 16
+        && request.resource.data.contributorRef.size() <= 128
+        && request.resource.data.rideRef is string
+        && request.resource.data.rideRef.size() >= 16
+        && request.resource.data.rideRef.size() <= 128
+        && request.resource.data.spatialCellKey is string
+        && request.resource.data.spatialCellKey.size() >= 3
+        && request.resource.data.spatialCellKey.size() <= 48
+        && request.resource.data.latitude is number
+        && request.resource.data.latitude >= -90
+        && request.resource.data.latitude <= 90
+        && request.resource.data.longitude is number
+        && request.resource.data.longitude >= -180
+        && request.resource.data.longitude <= 180
+        && request.resource.data.gpsAccuracyMeters is number
+        && request.resource.data.gpsAccuracyMeters > 0
+        && request.resource.data.gpsAccuracyMeters <= 30
+        && isValidOptionalNumber(request.resource.data, 'speedMetersPerSecond', 0, 150)
+        && isValidOptionalNumber(request.resource.data, 'travelBearingDegrees', 0, 360)
+        && request.resource.data.isDirectionReliable is bool
+        && request.resource.data.peakLinearAccelerationMps2 is number
+        && request.resource.data.peakLinearAccelerationMps2 > 0
+        && request.resource.data.peakLinearAccelerationMps2 <= 250
+        && request.resource.data.confidenceLevel in ['LOW', 'MEDIUM', 'HIGH']
+        && request.resource.data.confidenceScore is number
+        && request.resource.data.confidenceScore >= 0
+        && request.resource.data.confidenceScore <= 1
+        && request.resource.data.timestampMillis is int
+        && request.resource.data.timestampMillis >= request.time.toMillis() - 604800000
+        && request.resource.data.timestampMillis <= request.time.toMillis() + 300000
+        && request.resource.data.createdAtMillis is int
+        && request.resource.data.createdAtMillis >= request.time.toMillis() - 604800000
+        && request.resource.data.createdAtMillis <= request.time.toMillis() + 300000
+        && request.resource.data.eventType in ['POSSIBLE_IMPACT', 'ROUGH_ROAD']
+        && request.resource.data.severity in ['LOW', 'MEDIUM', 'HIGH']
+        && request.resource.data.source == 'ACCELEROMETER'
+        && request.resource.data.verificationStatus == 'UNVERIFIED';
+
+      allow update, delete: if false;
+    }
+
+    // Separate repair / false-positive / still-present evidence submissions.
+    // Cannot modify community_hazards directly; Cloud Functions re-evaluate clusters safely.
+    match /community_hazard_feedback/{feedbackId} {
+      allow read: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/community_hazard_feedback/$(feedbackId))
+        && hasNoPiiFields(request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'feedbackId',
+          'communityHazardId',
+          'ownerUid',
+          'contributorRef',
+          'feedbackType',
+          'note',
+          'timestampMillis'
+        ])
+        && request.resource.data.keys().hasAll([
+          'feedbackId',
+          'communityHazardId',
+          'ownerUid',
+          'contributorRef',
+          'feedbackType',
+          'timestampMillis'
+        ])
+        && request.resource.data.feedbackId is string
+        && request.resource.data.feedbackId == feedbackId
+        && request.resource.data.feedbackId.size() >= 6
+        && request.resource.data.feedbackId.size() <= 128
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.communityHazardId is string
+        && request.resource.data.communityHazardId.size() >= 3
+        && request.resource.data.communityHazardId.size() <= 128
+        && exists(/databases/$(database)/documents/community_hazards/$(request.resource.data.communityHazardId))
+        && request.resource.data.contributorRef is string
+        && request.resource.data.contributorRef.size() >= 16
+        && request.resource.data.contributorRef.size() <= 128
+        && request.resource.data.feedbackType in ['REPAIR_EVIDENCE', 'FALSE_POSITIVE', 'STILL_PRESENT']
+        && (!('note' in request.resource.data)
+            || request.resource.data.note == null
+            || (request.resource.data.note is string && request.resource.data.note.size() <= 240))
+        && request.resource.data.timestampMillis is int
+        && request.resource.data.timestampMillis >= request.time.toMillis() - 604800000
+        && request.resource.data.timestampMillis <= request.time.toMillis() + 300000;
+
+      allow update, delete: if false;
+    }
+
+    // Anonymized aggregate community hazards (zero PII or contributor refs).
+    // Readable by SafeRide clients for offline-first caching; writable ONLY by trusted backend.
+    match /community_hazards/{hazardId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Internal clustering state, audit history, and abuse-prevention rate-limit documents.
+    match /community_clusters/{clusterId} {
+      allow read, write: if false;
+    }
+
+    match /hazard_evidence_audit/{auditId} {
+      allow read, write: if false;
+    }
+
+    match /contributor_rate_limits/{uid} {
+      allow read, write: if false;
+    }
+
+    match /observation_ingest_receipts/{observationId} {
+      allow read, write: if false;
+    }
+  }
+}

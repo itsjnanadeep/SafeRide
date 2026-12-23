@@ -1,0 +1,38 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "community_observations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "spatialCellKey", "order": "ASCENDING" },
+        { "fieldPath": "eventType", "order": "ASCENDING" },
+        { "fieldPath": "timestampMillis", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "community_clusters",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "spatialCellKey", "order": "ASCENDING" },
+        { "fieldPath": "eventType", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "community_hazards",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lifecycleStatus", "order": "ASCENDING" },
+        { "fieldPath": "updatedAtMillis", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "community_hazard_feedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "communityHazardId", "order": "ASCENDING" },
+        { "fieldPath": "timestampMillis", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
